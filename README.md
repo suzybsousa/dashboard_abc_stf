@@ -1,7 +1,7 @@
 # Painel das Decisões do STF em Direito Minerário — Índice A/B/C
 
 Dashboard em Streamlit do projeto de tese de **Suzy Sousa (UFPA)**. Mostra, de forma visual, o resultado da aplicação do
-*Instrumento de análise dos núcleos decisórios e de classificação pelo índice A/B/C* (v5.0) a 27 decisões do STF
+*Instrumento de análise dos núcleos decisórios e de classificação pelo índice A/B/C* a 27 decisões do STF
 sobre direito minerário.
 
 > As classificações são um pré-preenchimento assistido por IA e são **provisórias até a validação da pesquisadora**.
