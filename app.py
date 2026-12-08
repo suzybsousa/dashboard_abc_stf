@@ -36,8 +36,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 # ---------------------------------------------------------------- configuração
-CAMINHO_EXCEL = Path(__file__).parent / "data" / "banco_ABC_STF_mineracao.xlsx"
-CAMINHO_MAPA = Path(__file__).parent / "data" / "brasil_ufs.geojson"   # contorno dos estados (só para o desenho do mapa)
+CAMINHO_EXCEL = Path(__file__).parent / "Data" / "banco_ABC_STF_mineracao.xlsx"
+CAMINHO_MAPA = Path(__file__).parent / "Data" / "brasil_ufs.geojson"   # contorno dos estados (só para o desenho do mapa)
 ABA = "Banco"
 
 st.set_page_config(page_title="Painel A/B/C — STF e Mineração", page_icon="⚖️", layout="wide")
