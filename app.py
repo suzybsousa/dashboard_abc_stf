@@ -143,7 +143,7 @@ st.markdown("""
 @st.cache_data(show_spinner="Carregando o banco de decisões…")
 def carregar(caminho: str) -> pd.DataFrame:
     """Extração: lê a aba Banco como texto (preserva marcadores e categorias)."""
-    df = pd.read_excel(caminho, sheet_name=ABA, dtype=str).fillna("")
+    df = pd.read_excel(caminho, sheet_name=ABA, dtype=str,engine="openpyxl").fillna("")
     df["Núcleo"] = df["Núcleo"].str.replace(r"\.0$", "", regex=True)
     for c in ("Resposta", "Concorda?"):
         df[c] = df[c].str.strip()
