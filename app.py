@@ -237,16 +237,31 @@ with st.sidebar:
     f_princ = st.multiselect("Princípio", list(PRINCIPIOS.values()), default=list(PRINCIPIOS.values()))
     dec_opcoes = dec[(dec["Classe"].isin(f_classe)) & (dec["Ano"].between(*f_ano))]["Decisão"].tolist()
     f_dec = st.multiselect("Decisão (vazio = todas)", dec_opcoes)
+    # Filtros por resultado da classificação (núcleo × princípio)
+    conc_opcoes = [ROTULO_CONCR[o] for o in ORDEM_CONCR if ROTULO_CONCR[o] in set(npz["Concretização (rótulo)"])] + \
+        sorted(set(npz["Concretização (rótulo)"]) - set(ROTULO_CONCR.values()))
+    f_conc = st.multiselect("Concretização normativa", conc_opcoes, default=conc_opcoes)
+    fs_opcoes = [o for o in ORDEM_FS if o in set(npz["Função simbólica"])] + \
+        sorted(set(npz["Função simbólica"]) - set(ORDEM_FS))
+    f_fs = st.multiselect("Função simbólica", fs_opcoes, default=fs_opcoes)
     st.markdown("---")
-    st.caption("O painel lê apenas o banco validável (output 2). As classificações são provisórias até a "
-               "validação da pesquisadora.")
+    st.caption("O painel lê apenas o banco final, com as classificações revisadas e aprovadas pela pesquisadora.")
 
 decf = dec[(dec["Classe"].isin(f_classe)) & (dec["Ano"].between(*f_ano))]
 if f_dec:
     decf = decf[decf["Decisão"].isin(f_dec)]
 ids = set(decf["ID_decisao"])
-npzf = npz[npz["ID_decisao"].isin(ids) & npz["Princípio"].isin(f_princ)]
-nucf = nuc[nuc["ID_decisao"].isin(ids)]
+npzf = npz[npz["ID_decisao"].isin(ids) & npz["Princípio"].isin(f_princ)
+           & npz["Concretização (rótulo)"].isin(f_conc) & npz["Função simbólica"].isin(f_fs)]
+# Com os filtros de concretização ou de função simbólica restringidos, o painel mostra só as decisões
+# e os núcleos que têm ao menos uma classificação (núcleo × princípio) nas categorias escolhidas.
+if len(f_conc) < len(conc_opcoes) or len(f_fs) < len(fs_opcoes):
+    decf = decf[decf["ID_decisao"].isin(set(npzf["ID_decisao"]))]
+    ids = set(decf["ID_decisao"])
+    chaves = set(zip(npzf["ID_decisao"], npzf["Núcleo"]))
+    nucf = nuc[[(d, n) in chaves for d, n in zip(nuc["ID_decisao"], nuc["Núcleo"])]]
+else:
+    nucf = nuc[nuc["ID_decisao"].isin(ids)]
 
 # ================================================================== cabeçalho
 st.markdown("""
@@ -261,18 +276,11 @@ st.markdown("""
 st.markdown('<div class="titulo-painel">Painel das Decisões do STF em Direito Minerário</div>',
             unsafe_allow_html=True)
 
-total_val = npz["Validado"].sum()
-if total_val < len(npz):
-    st.warning(f"Pré-preenchimento assistido por IA: {len(npz) - total_val} de {len(npz)} classificações "
-               "(núcleo × princípio) ainda não foram validadas pela pesquisadora. Os resultados são provisórios.",
-               icon="⚠️")
-
-k1, k2, k3, k4 = st.columns(4)
+k1, k2, k3 = st.columns(3)
 k1.metric("Decisões", len(decf))
 k2.metric("Núcleos decisórios analisados", len(nucf))
 per = decf["Data"].dropna()
 k3.metric("Período coberto", f"{per.min():%Y}–{per.max():%Y}" if len(per) else "—")
-k4.metric("Classificações validadas", f"{int(npzf['Validado'].sum())} de {len(npzf)}")
 
 aba_painel, aba_abc, aba_tempo, aba_ficha, aba_sobre = st.tabs(
     ["Painel geral", "Índice A/B/C", "Linha do tempo", "Ficha da decisão", "Sobre o método"])
@@ -388,7 +396,6 @@ with aba_painel:
     st.markdown('<div class="secao">Princípios por núcleo decisório</div>', unsafe_allow_html=True)
     ttab = npzf.sort_values(["Decisão", "Núcleo", "px"]).copy()
     ttab["Decisão / núcleo"] = ttab["Decisão"].map(esc) + "<br><small>" + ttab["Título do núcleo"].map(esc) + "</small>"
-    ttab["Validação"] = ttab["Validado"].map(lambda v: "validado" if v else '<span class="selo">pendente</span>')
     ttab["Trecho ilustrativo"] = ttab["Trecho (evidência literal)"].fillna("").map(
         lambda t: esc(t.split(" || ")[0][:420]) or "—")
     ttab["Página"] = ttab["Página PDF"].fillna("").map(lambda p: f'<span class="pag">p. {esc(p.split(" || ")[0])}</span>'
@@ -397,7 +404,7 @@ with aba_painel:
         ttab[c] = ttab[c].map(esc)
     ttab = ttab.drop(columns=["Concretização"]).rename(columns={"Concretização (rótulo)": "Concretização"})
     st.markdown(tabela_html(ttab, "tab-escura", ["Decisão / núcleo", "Princípio", "Posição", "Concretização",
-                                                 "Função simbólica", "Trecho ilustrativo", "Página", "Validação"], 520),
+                                                 "Função simbólica", "Trecho ilustrativo", "Página"], 520),
                 unsafe_allow_html=True)
 
 # ================================================================ ÍNDICE A/B/C
@@ -442,24 +449,44 @@ with aba_abc:
 # ================================================================ LINHA DO TEMPO
 with aba_tempo:
     st.markdown('<div class="secao">Linha do tempo das decisões</div>', unsafe_allow_html=True)
+    princ_disp = [n for n in PRINCIPIOS.values() if n in f_princ] or list(PRINCIPIOS.values())
+    princ_tl = st.radio("Colorir as decisões pela concretização de:", princ_disp, horizontal=True,
+                        index=len(princ_disp) - 1)
+    px_tl = next(k for k, v in PRINCIPIOS.items() if v == princ_tl)
     tl = decf.dropna(subset=["Data"]).copy()
-    melhor = npz[npz["px"] == "MA"].groupby("ID_decisao")["Concretização (rótulo)"].agg(
+    # melhor categoria de concretização entre os núcleos da decisão, para o princípio escolhido
+    melhor = npzf[npzf["px"] == px_tl].groupby("ID_decisao")["Concretização (rótulo)"].agg(
         lambda s: next((ROTULO_CONCR[o] for o in ORDEM_CONCR if ROTULO_CONCR[o] in set(s)), s.iloc[0]))
-    tl["Meio ambiente (melhor núcleo)"] = tl["ID_decisao"].map(melhor).fillna("—")
-    fig = px.scatter(tl, x="Data", y="Classe", color="Meio ambiente (melhor núcleo)", hover_name="Decisão",
-                     hover_data={"S01_objeto": True, "Classe": False}, color_discrete_map=COR_CONCR, height=420,
-                     category_orders={"Meio ambiente (melhor núcleo)": list(COR_CONCR)})
-    fig.update_traces(marker=dict(size=16, line=dict(width=1, color="white")))
-    fig.update_layout(margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h", y=-0.2), yaxis_title=None,
-                      xaxis_title=None)
+    col_cor = f"{princ_tl} (melhor núcleo)"
+    tl[col_cor] = tl["ID_decisao"].map(melhor).fillna("Fora dos filtros")
+    fig = px.scatter(tl, x="Data", y="Classe", color=col_cor, hover_name="Decisão",
+                     hover_data={"S01_objeto": True, "Classe": False},
+                     color_discrete_map={**COR_CONCR, "Fora dos filtros": "#F4F4F4"}, height=420,
+                     category_orders={col_cor: list(COR_CONCR) + ["Fora dos filtros"]})
+    fig.update_traces(marker=dict(size=16, line=dict(width=1, color="#9AA5B1")))
+    fig.update_layout(margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h", y=-0.2, title=None),
+                      yaxis_title=None, xaxis_title=None)
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
-    por_ano = npzf[npzf["Concretização (rótulo)"].isin(["Concretização institucional", "Concretização no caso"])] \
-        .groupby(["Ano", "Princípio"]).size().reset_index(name="Núcleos concretizadores")
+
+    st.markdown('<div class="secao">Concretização normativa por ano, para cada princípio</div>',
+                unsafe_allow_html=True)
+    por_ano = npzf.groupby(["Ano", "Princípio", "Concretização (rótulo)"]).size().reset_index(name="Núcleos")
     if len(por_ano):
-        fig = px.bar(por_ano, x="Ano", y="Núcleos concretizadores", color="Princípio", height=280,
-                     color_discrete_sequence=["#7F6000", "#833C0B", "#2E7D32"])
-        fig.update_layout(margin=dict(l=0, r=0, t=10, b=0))
+        por_ano["Ano"] = por_ano["Ano"].astype(int).astype(str)
+        ordem_c = [c for c in COR_CONCR if c in set(por_ano["Concretização (rótulo)"])]
+        fig = px.bar(por_ano, x="Ano", y="Núcleos", color="Concretização (rótulo)", facet_row="Princípio",
+                     color_discrete_map=COR_CONCR, height=180 * por_ano["Princípio"].nunique() + 80,
+                     category_orders={"Concretização (rótulo)": ordem_c,
+                                      "Princípio": [p for p in PRINCIPIOS.values() if p in set(por_ano["Princípio"])],
+                                      "Ano": sorted(por_ano["Ano"].unique())})
+        fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[-1], font=dict(size=13)))
+        fig.update_yaxes(title=None, dtick=1)
+        fig.update_layout(margin=dict(l=0, r=0, t=20, b=0), legend=dict(orientation="h", y=-0.12, title=None),
+                          xaxis_title=None)
         st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+        st.caption("Cada barra soma os núcleos decisórios julgados no ano, por categoria de concretização normativa. "
+                   "Interesse nacional e função social da propriedade não chegam a ser concretizados em nenhum núcleo; "
+                   "por isso aparecem só como presença contextual ou não mobilizados.")
 
 # ================================================================ FICHA
 with aba_ficha:
@@ -493,8 +520,6 @@ with aba_ficha:
                             pg = str(p.get("Página PDF") or "").split(" || ")[0]
                             st.markdown(f"> “{esc(tr[:500])}” <span class='pag'>(p. {esc(pg)})</span>",
                                         unsafe_allow_html=True)
-                        st.markdown("validado" if p["Validado"] else '<span class="selo">validação pendente</span>',
-                                    unsafe_allow_html=True)
         inc = r.get("CTRL_inconsistencias")
         if inc:
             with st.expander("Inconsistências documentais registradas no acórdão"):
@@ -519,8 +544,8 @@ propriedade** (art. 170, III) e **meio ambiente ecologicamente equilibrado** (ar
 **Como os dados foram produzidos.** O texto de cada decisão foi extraído do PDF por script (com OCR nas páginas
 escaneadas); a leitura interpretativa e o pré-preenchimento foram feitos por modelo de linguagem seguindo o capítulo de
 regras e o questionário; todos os trechos citados foram conferidos automaticamente contra o texto extraído; e toda
-classificação está sujeita à validação da pesquisadora (colunas “Concorda?”, “Correções” e “Comentário” do banco).
+classificação foi revisada e aprovada pela pesquisadora.
 """)
 
 st.markdown('<div class="rodape">Método descrito no apêndice da tese (Suzy Sousa, UFPA). Fonte: banco_ABC_STF_mineracao.xlsx. '
-            'Classificações provisórias até a validação da pesquisadora.</div>', unsafe_allow_html=True)
+            'Classificações revisadas e aprovadas pela pesquisadora.</div>', unsafe_allow_html=True)
